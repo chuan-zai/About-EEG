@@ -44,10 +44,10 @@ class Console:
         temporary.replace(path)
 
     def relative(self, p):
-        return str(p.relative_to(self.root))
+        return p.relative_to(self.root).as_posix()
 
     def manifests(self):
-        return sorted(self.root.glob('reports/**/rq1-manifest.json'))
+        return sorted(self.root.glob('reports/**/rq1-manifest.json'), key=lambda p:p.stat().st_mtime)
 
     def allowed(self, value, paths):
         # Only expose known artifacts; never accept arbitrary filesystem paths.
@@ -60,7 +60,7 @@ class Console:
         return p
 
     def files(self):
-        paths = list(self.root.glob('configs/*.json'))
+        paths = list(self.root.glob('configs/*.json')) + list(self.root.glob('docs/*.md')) + list(self.root.glob('reports/console/*/summary.json'))
         paths += list(self.root.glob('reports/**/*.md'))
         paths += list(self.root.glob('reports/**/protocol-lock.json'))
         paths += list(self.root.glob('reports/**/engineering*.md'))
@@ -74,12 +74,15 @@ class Console:
             audits = sorted(self.root.glob(f'reports/**/S{i:02d}.json'))
             preferred = [p for p in audits if 'resumption' in str(p)]
             report = read_json((preferred or audits)[-1], {}) if audits else {}
-            subjects.append({'subject': f'S{i:02d}', 'raw': all((self.root/f'data/raw/A{i:02d}{s}.mat').exists() for s in ('T', 'E')), 'processed': (self.root/f'data/processed/S{i:02d}.npz').exists(), 'splits': report.get('split_counts', {}), 'audit': self.relative((preferred or audits)[-1]) if audits else None})
+            raw_files = [self.root/f'data/raw/A{i:02d}{session}.mat' for session in 'TE']
+            def present(path):
+                return path.is_file() and path.stat().st_size > 1000000
+            subjects.append({'subject': f'S{i:02d}', 'raw': all(map(present, raw_files)), 'pointer': any(p.exists() and not present(p) for p in raw_files), 'processed': (self.root/f'data/processed/S{i:02d}.npz').exists(), 'splits': report.get('split_counts', {}), 'audit': self.relative((preferred or audits)[-1]) if audits else None})
         manifests = []
         for path in self.manifests():
             m = read_json(path, {})
             runs = m.get('runs', [])
-            manifests.append({'path': self.relative(path), 'runs': len(runs), 'available': sum((self.root/r['plans']).exists() for r in runs), 'completed': sum(read_json(self.root/r['output']/'status.json', {}).get('state') == 'complete' for r in runs)})
+            manifests.append({'path': self.relative(path), 'runs': len(runs), 'school':m.get('suite_config',{}).get('status')=='school_v1', 'available': sum((self.root/r['plans']).exists() for r in runs), 'completed': sum(read_json(self.root/r['output']/'status.json', {}).get('state') == 'complete' for r in runs)})
         gpu = '未检测到 NVIDIA GPU'
         try:
             gpu = subprocess.check_output(['nvidia-smi', '--query-gpu=name,memory.total,memory.used,utilization.gpu', '--format=csv,noheader'], text=True, timeout=3).strip()
@@ -112,9 +115,13 @@ class Console:
                     raise ValueError('已有派生数据，拒绝覆盖；请使用重新审计')
                 output = f'reports/console/{identity}'
                 command = base+['-m', 'eeg_transfer.console_worker', '--subject', str(subject), '--out', output]
-            elif action == 'prepare':
+            elif action == 'verify':
+                command = base+['scripts/verify_dataset.py']
+            elif action in ('prepare','school'):
                 output = f'reports/console/{identity}'
                 command = base+['-m', 'eeg_transfer.suite', '--out', f'data/plans/console-{identity}', '--reports', output, '--results-root', f'results/rq1-console-{identity}']
+                if action == 'school':
+                    command += ['--config','configs/school.json']
             elif action == 'smoke':
                 output = f'results/rq1-console-smoke-{identity}'
                 cfg = read_json(self.root/'configs/rq1-suite.json')['template']
@@ -147,6 +154,8 @@ class Console:
                         raise ValueError('计划校验和不符，拒绝启动')
                     if (self.root/row['output']).exists():
                         raise ValueError('输出已存在，拒绝覆盖；中断实验须在新计划输出路径重启')
+                    if suite.get('suite_config',{}).get('status') == 'school_v1' and request.get('evaluate_test') is not True:
+                        raise ValueError('展示方案需要最终评价。若只做练习，请选择四步冒烟')
                     output = row['output']
                     command = base+['-m', 'eeg_transfer.experiment', 'run', '--plans', row['plans'], '--group', row['group'], '--out', output]
                     if request.get('evaluate_test') is True:
@@ -174,7 +183,10 @@ class Console:
                 raise ValueError('任务已结束或不属于此服务进程')
             job = next(j for j in self.jobs if j['id']==identity)
             job['state'] = 'stopping'; self.save()
-            os.killpg(p.pid, signal.SIGTERM)
+            if os.name == 'nt':
+                p.terminate()
+            else:
+                os.killpg(p.pid, signal.SIGTERM)
             return job
 
     def detail(self, identity):
@@ -225,6 +237,15 @@ def handler(console, token):
                 elif url.path == '/api/runs':
                     p = console.allowed(query.get('manifest', [''])[0], console.manifests())
                     body = read_json(p)['runs']
+                    for row in body:
+                        dest=console.root/row['output']
+                        done=read_json(dest/'status.json',{}).get('state')=='complete'
+                        row['state']='缺计划' if not (console.root/row['plans']).is_file() else '待运行'
+                        if dest.exists():
+                            row['state']='输出已占用'
+                            if done:
+                                scores=read_json(dest/'evaluation.json',{})
+                                row['state']='已评价' if {'test_random25','test_outside14'} <= scores.keys() else '缺最终评价'
                 else: self.send(404, {'error':'Not found'}); return
                 self.send(200, body)
             except (ValueError, OSError) as exc:
