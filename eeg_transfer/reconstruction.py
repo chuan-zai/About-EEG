@@ -61,7 +61,7 @@ class ReconstructionAccumulator:
 
 
 @torch.no_grad()
-def evaluate(model,data,normalizer,plan,batch_size=8,device='cpu'):
+def evaluate(model,data,normalizer,plan,batch_size=8,device='cpu',observer=None):
     was_training=model.training
     model.eval()
     total=ReconstructionAccumulator()
@@ -76,6 +76,8 @@ def evaluate(model,data,normalizer,plan,batch_size=8,device='cpu'):
             pred=model(**{k:v for k,v in batch.items() if k!='target'})
             mask=batch['reconstruction_mask']
             total.update(pred,batch['target'],mask,normalizer.std)
+            if observer is not None:
+                observer(samples, pred, batch['target'], mask)
             for i,s in enumerate(samples):
                 for acc in (per_seed[s['seed']],per_subject[s['subject']]):
                     acc.update(pred[i:i+1],batch['target'][i:i+1],mask[i:i+1],normalizer.std)

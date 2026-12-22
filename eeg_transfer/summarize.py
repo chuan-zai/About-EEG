@@ -28,6 +28,12 @@ def summarize(manifest_path,out):
         if scores['test_random25']['plan_sha256']!=expected:
             raise ValueError('Evaluation mask changed')
         loaded[(r['subject'],r['seed'],r['group'])]=(m,scores)
+    result=summarize_loaded(suite,loaded,missing)
+    Path(out).write_text(json.dumps(result,indent=2,allow_nan=False))
+    return result
+
+def summarize_loaded(suite,loaded,missing):
+    runs=suite["runs"]
     result={'expected_runs':len(runs),'available_test_runs':len(loaded),'missing_runs':missing,'complete':not missing,'statistics':None,'comparisons':[]}
     # No incomplete-case inferential results: avoid accidental seed/subject selection.
     if not missing:
@@ -53,7 +59,6 @@ def summarize(manifest_path,out):
             for g,adj in zip(family,holm([x['p_signflip_two_sided'] for x in family.values()])):
                 family[g]['p_holm']=adj
         result['statistics']={'primary_3_comparisons':primary,'exploratory_region_selectivity_3_comparisons':regional,'subject_deltas_V':effects,'unit':'Subject means over all predeclared paired seeds. Windows/masks are not independent subjects.'}
-    Path(out).write_text(json.dumps(result,indent=2,allow_nan=False))
     return result
 
 if __name__=='__main__':

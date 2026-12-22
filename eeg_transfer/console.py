@@ -197,6 +197,8 @@ class Console:
 
 
 def handler(console, token):
+    from .workbench import Workbench
+    lab = Workbench(console.state/'studio')
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -209,15 +211,29 @@ def handler(console, token):
 
         def do_GET(self):
             url = urlparse(self.path)
+            if url.path == "/plotly.js":
+                from plotly.offline import get_plotlyjs
+                self.send(200,get_plotlyjs().encode(),"text/javascript"); return
             if not url.path.startswith('/api/'):
-                name = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(url.path)
+                name = {'/': 'studio.html', '/legacy':'index.html', '/studio.js':'studio.js', '/studio.css':'studio.css', '/app.js': 'app.js', '/style.css': 'style.css'}.get(url.path)
                 if not name:
                     self.send(404, {'error': 'Not found'}); return
-                self.send(200, (WEB/name).read_bytes(), {'index.html':'text/html','app.js':'text/javascript','style.css':'text/css'}[name]); return
+                self.send(200, (WEB/name).read_bytes(), {'studio.html':'text/html','studio.js':'text/javascript','studio.css':'text/css','index.html':'text/html','app.js':'text/javascript','style.css':'text/css'}[name]); return
             if not self.authorized(): return
             try:
                 query = parse_qs(url.query)
-                if url.path == '/api/overview': body = console.overview()
+                if url.path == '/api/blob':
+                    x=lab.db.get(query.get('id',[''])[0])
+                    if 'sha' not in x: raise ValueError('非文件')
+                    with lab.db.file(x).open('rb') as f:
+                        self.send_response(200)
+                        self.send_header('Content-Type','application/octet-stream')
+                        self.send_header('Content-Length',str(x['size']))
+                        self.end_headers()
+                        import shutil
+                        shutil.copyfileobj(f,self.wfile)
+                    return
+                elif url.path == '/api/overview': body = console.overview()
                 elif url.path == '/api/job': body = console.detail(query.get('id', [''])[0])
                 elif url.path == '/api/file':
                     p = console.allowed(query.get('path', [''])[0], console.files()+[p for p in console.root.glob('reports/**/S*.json')])
@@ -240,11 +256,25 @@ def handler(console, token):
             if not self.authorized(): return
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 8192: raise ValueError('请求过大或为空')
+                if not 0 < length <= 1048576: raise ValueError('请求过大或为空')
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict): raise ValueError('无效请求')
                 path = urlparse(self.path).path
-                if path == '/api/jobs': result = console.launch(body)
+                if path == '/api/studio':
+                    try:
+                        if body.get('op') in ('enqueue','resume','batch'):
+                            with console.lock:
+                                if any(j['state'] in ('running','stopping') for j in console.jobs):
+                                    raise ValueError('旧版控制台有任务运行中')
+                                result=lab.api(body)
+                        else:
+                            result=lab.api(body)
+                    except Exception as exc:
+                        self.send(400, {'error': str(exc)}); return
+                elif path == '/api/jobs':
+                    with console.lock:
+                        if lab.busy: raise ValueError('研究工作台有任务运行中')
+                        result = console.launch(body)
                 elif path == '/api/stop': result = console.stop(body.get('id'))
                 else: self.send(404, {'error':'Not found'}); return
                 self.send(200, result)

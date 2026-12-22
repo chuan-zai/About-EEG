@@ -38,7 +38,7 @@ if errorlevel 1 goto python_missing
 if errorlevel 1 goto bad_venv
 
 echo [2/3] Checking project dependencies...
-".venv\Scripts\python.exe" -c "import torch, numpy, scipy, mne, sklearn, pytest" >nul 2>&1
+".venv\Scripts\python.exe" -c "import torch, numpy, scipy, mne, sklearn, pytest, plotly, psutil" >nul 2>&1
 if not errorlevel 1 goto start_console
 echo Installing dependencies. First launch requires internet and may take several minutes.
 echo This does not change the old bci_env environment.

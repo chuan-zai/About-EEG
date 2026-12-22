@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "eeg-transfer"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["torch>=2.2", "numpy>=1.26", "mne>=1.6", "scipy>=1.11", "scikit-learn>=1.4"]
+dependencies = ["torch>=2.2", "numpy>=1.26", "mne>=1.6", "scipy>=1.11", "scikit-learn>=1.4", "plotly>=5", "psutil>=5"]
 [project.optional-dependencies]
 test = ["pytest>=8"]
 [tool.pytest.ini_options]
