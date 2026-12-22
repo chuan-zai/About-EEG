@@ -3,25 +3,19 @@
 import time
 from collections import defaultdict
 import numpy as np
-from .session import MANIFEST, SUITE, LOCK, ENV, budget, digest, key, official
+from .session import MANIFEST, SUITE, LOCK, ENV, budget, digest, key, official, read
 from .registry import require
 from .summarize import summarize_loaded
 
 
 def protocols(db):
+    school_config = read("configs/school.json")
+    school = read("reports/console/school/rq1-manifest.json")
+    require(school_config == school["suite_config"], "校内方案清单与配置不符")
     result = {}
-    for name, rows in [
-        ("RQ1", MANIFEST["runs"]),
-        (
-            "校内草案",
-            [
-                r
-                for r in MANIFEST["runs"]
-                if r["group"] in ("A0", "A2", "A2_exposure") and r["seed"] in (42, 43)
-            ],
-        ),
-    ]:
-        signature = digest([rows, SUITE, LOCK])
+    for name, manifest in [("RQ1", MANIFEST), ("校内展示版", school)]:
+        rows = manifest["runs"]
+        signature = digest([manifest, LOCK])
         p = next((p for p in db.all("protocol") if p["signature"] == signature), None)
         if not p:
             p = db.put(
@@ -29,9 +23,10 @@ def protocols(db):
                 name=name,
                 signature=signature,
                 version=1,
-                config=SUITE,
+                config=manifest["suite_config"],
                 lock=LOCK,
-                keys=[key(r) for r in rows],
+                runs=rows,
+                evaluation_hashes=manifest["evaluation_hashes"],
             )
         result[p["id"]] = p
     return result
@@ -47,7 +42,8 @@ def tasks(db, p):
         scores[e["run"]].append(e)
     failed = {x.get("run") for x in db.all("module") if x["status"] == "failed"}
     existing = {tuple(x["selection"]) for x in db.all("recognition")}
-    for subject, seed, group in p["keys"]:
+    for descriptor in p["runs"]:
+        subject, seed, group = key(descriptor)
         candidates = runs[subject, seed, group]
         valid = [
             r
@@ -55,6 +51,7 @@ def tasks(db, p):
             if r["formal"]
             and r["env"] == ENV
             and r["protocol"] == digest([SUITE, LOCK])
+            and r["version"] == descriptor["data_sha256"]
             and official(r["config"], r["version"])
         ]
         target = budget(dict(group=group, steps=1000, seed=seed))
@@ -62,7 +59,7 @@ def tasks(db, p):
         done = {}
         required = [
             a + "_" + b
-            for a in ("validation", "test")
+            for a in (("test",) if p["config"]["status"] == "school_v1" else ("validation", "test"))
             for b in ("random25", "outside14")
         ]
         step = 0
@@ -80,16 +77,17 @@ def tasks(db, p):
                 for e in scores[rid]:
                     name = e["split"] + "_" + e["method"]
                     if (
-                        e["step"] == target
+                        name in required
+                        and e["step"] == target
                         and e["version"] == r["version"]
                         and e["env"] == ENV
                         and e["scores"]["plan_sha256"]
-                        == MANIFEST["evaluation_hashes"][str(subject)][name]
+                        == p["evaluation_hashes"][str(subject)][name]
                     ):
                         done.setdefault(name, e["id"])
                 status = (
                     "已完成"
-                    if len(done) == 4
+                    if len(done) == len(required)
                     else (
                         "训练完成，等待评价"
                         if step == target
@@ -146,10 +144,8 @@ def analysis(db, w):
     formal = w.get("formal", False)
     if formal:
         require(
-            spec
-            and spec["name"] == "RQ1"
-            and all(t["status"] == "已完成" for t in items),
-            "正式推断需完整锁定的 270 项",
+            spec and items and all(t["status"] == "已完成" for t in items),
+            "正式推断要求所选方案的所有任务均已完成",
         )
     runs = {r["id"]: r for r in db.all("run")}
     seconds = defaultdict(float)
@@ -216,7 +212,7 @@ def analysis(db, w):
     sort = w.get("sort", "created")
     rows.sort(key=lambda r: (r[sort] is None, r[sort]))
     if formal:
-        stats = summarize_loaded(MANIFEST, loaded, [])
+        stats = summarize_loaded({"suite_config": spec["config"], "runs": spec["runs"], **{k: spec["config"][k] for k in ("subjects", "seeds", "groups")}}, loaded, [])
     groups = defaultdict(list)
     pairs = {}
     for r in rows:

@@ -1,30 +1,157 @@
-const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state=null,page='overview',selectedJob=null,selectedRun=null,manifestChoice='',runs=[],busy=false,token=sessionStorage.getItem('eegToken')||'';
-const titles={overview:['让每一次实验，都有据可查。','从数据溯源到配对比较，在同一工作区管理完整研究流程。'],data:['真实数据，清晰边界。','逐受试者追踪T/E Session、试次划分与数据溯源。'],protocol:['先锁定协议，再开始比较。','保留V1与V2；正式组使用相同架构、预算及配对种子。'],experiments:['同一个问题，公平地比较。','9名受试者 × 3个配对种子 × 10组。每次明确启动一个运行。'],jobs:['观察每一次更新。','训练进度、梯度、日志与任务状态，来自实际执行进程。'],reports:['让证据连接成结论。','保留审计和历史验证；结果不完整时，不输出推断统计。']};
-const names={tests:'自动测试',smoke:'真实数据冒烟',audit:'数据重新审计',download:'官方数据下载',prepare:'生成配对计划',train:'正式单次训练',summary:'结果汇总'};
-const statusNames={running:'运行中',complete:'已完成',failed:'失败',stopping:'停止中',stopped:'已停止',interrupted:'服务中断'};
-const badge=(text,kind='')=>`<span class="badge ${kind}">${esc(text)}</span>`;
-const panel=(title,body,extra='')=>`<div class="panel ${extra}"><div class="panel-head"><h2>${title}</h2></div>${body}</div>`;
-async function api(path,body){const response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok){if(response.status===401&&!$('#auth').open)$('#auth').showModal();throw new Error(data.error||'请求失败')}return data}
-function error(e){$('#error').textContent=e.message||e;$('#error').hidden=false}
-async function refresh(renderPage=true){try{state=await api('overview');$('#connection').textContent='工作区已连接';$('#error').hidden=true;if(renderPage)render()}catch(e){$('#connection').textContent='连接未就绪';error(e)}}
-function latestManifest(){return state.manifests.filter(m=>m.available>0).at(-1)||state.manifests.at(-1)}
-function metric(label,value,note){return `<div class="metric"><small>${label}</small><strong>${value}</strong><em>${note}</em></div>`}
-function jobList(jobs){return jobs.length?jobs.slice().reverse().slice(0,20).map(j=>`<div class="job"><div><b>${esc(names[j.action]||j.action)}</b><small>${esc(j.id)}</small></div><div class="row">${badge(statusNames[j.state]||j.state,j.state==='failed'?'red':j.state==='complete'?'':'gray')}<button data-job="${esc(j.id)}">查看</button>${j.state==='running'?`<button data-stop="${esc(j.id)}">停止</button>`:''}</div></div>`).join(''):'<div class="empty">尚无操作台任务。启动测试或短程验证后，在这里追踪。</div>'}
-function render(){if(!state)return;$('#title').textContent=titles[page][0];$('#subtitle').textContent=titles[page][1];$('#crumb').textContent=$(`#nav [data-page="${page}"]`).textContent.trim();document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));let html='';const m=latestManifest();
-if(page==='overview'){const ready=state.subjects.filter(s=>s.processed&&s.raw).length;html=`<div class="cards">${metric('真实数据',`${ready}<small> / 9</small>`,'受试者 · T / E 双Session')}${metric('已恢复配对计划',m?m.available:0,'运行描述 · 不代表已训练')}${metric('正式结果已完成',m?m.completed:0,'基于当前清单的完成状态')}${metric('控制台运行任务',state.jobs.filter(j=>j.state==='running').length,'单队列 · 避免设备争用')}</div><div class="grid"><div>${panel('研究流程',`<div class="flow">${[['01','数据接入与审计','22 EEG · 250 Hz · uV → V',ready===9?'9 / 9 可用':'待准备'],['02','模型与协议','V2 · 时间token · 固定8电极子集','历史已锁定'],['03','配对计划','A0–A3 / 曝光匹配 / 额外8ch',m?.available?'计划就绪':'待生成'],['04','正式训练与比较','受试者级推断 · 不预设负迁移',m?.completed?'部分已完成':'尚待执行']].map(x=>`<div class="flow-row"><span class="step">${x[0]}</span><div><strong>${x[1]}</strong><small>${x[2]}</small></div>${badge(x[3],x[0]==='04'?'gray':'')}</div>`).join('')}</div>`)}${panel('最近任务',jobList(state.jobs.slice(-3)))}</div><div><div class="panel dark-panel"><div class="eyebrow">THE RESEARCH QUESTION</div><h2>更少的导联，<br>会影响完整重建吗？</h2><p>比较8ch/22ch混合自监督训练，在独立22ch数据上的重建泛化与区域差异。</p><svg viewBox="0 0 320 80" aria-hidden="true"><path d="M0 44L32 44 39 32 48 53 59 19 68 65 77 39 95 44 119 44 126 34 135 55 147 9 155 68 164 40 184 44 214 44 221 34 232 53 243 18 252 61 263 39 280 44 320 44" fill="none" stroke="#d4ebac" stroke-width="1.5"/></svg></div>${panel('执行环境',`<div class="label">GPU / DEVICE</div><div class="hardware">${esc(state.gpu)}</div><div class="label">PYTHON</div><div class="hardware">${esc(state.python)}</div><div class="label">PROJECT ROOT</div><div class="hardware">${esc(state.root)}</div><div class="actions"><button data-action="tests">运行测试</button><button class="primary" data-action="smoke">4步冒烟 →</button></div>`)}</div></div><div class="callout">研究边界：本控制台不自动运行270项实验，不使用Session E选择架构，不实现RQ2/RQ3梯度保护。</div>`}
-if(page==='data')html=panel('九名受试者 · 数据台账',`<p>存在状态不是新的校验和证明；点击审计查看溯源，重新审计只读取已有MAT文件并写入独立输出。</p><div class="table-wrap"><table><thead><tr><th>受试者</th><th>T / E原始数据</th><th>派生NPZ</th><th>训练 / 验证 / 测试</th><th>操作</th></tr></thead><tbody>${state.subjects.map((s,i)=>`<tr><td><b>${s.subject}</b></td><td>${badge(s.raw?'均存在':'缺失',s.raw?'':'gray')}</td><td>${badge(s.processed?'已存在':'缺失',s.processed?'':'gray')}</td><td>${s.splits.train??'—'} / ${s.splits.validation??'—'} / ${s.splits.test??'—'}</td><td>${s.audit?`<button data-file="${esc(s.audit)}">查看审计</button>`:''} <button data-download="${i+1}" ${s.processed?'disabled':''}>下载并接入</button> <button data-audit="${i+1}" ${s.raw?'':'disabled'}>重新审计</button></td></tr>`).join('')}</tbody></table></div>`)+`<div id="document"></div>`;
-if(page==='protocol')html=`<div class="callout">${esc(state.note)} 配置仅供查阅，正式启动不允许通过此界面修改锁定超参数。</div><div class="cards">${metric('架构','V2','dim 64 · 2层Attention')}${metric('基本训练预算','1,000','更新 / batch 4')}${metric('配对种子','3','42 / 43 / 44')}${metric('主终点','RMSE','random25 · 按目标元素汇总')}</div><div class="split-grid">${panel('配置与协议',`<div class="file-list">${state.files.filter(f=>f.startsWith('configs/')||f.includes('protocol')||f.includes('statistical')).map(f=>`<button data-file="${esc(f)}">${esc(f)}</button>`).join('')}</div>`)}<div id="document">${panel('双mask与隔离约束','<p>availability_mask：实际拥有电极。<br>reconstruction_mask：从可用电极中遮蔽的重建目标。</p><p>模拟8ch时，其余14ch不进入输入或训练监督。random25和outside14独立评价，不能混合汇总。</p><p>先按trial划分，再切窗。归一化仅拟合训练集。</p>')}</div></div>`;
-if(page==='experiments')html=panel('选择实验清单',`<div class="row"><select id="manifest" aria-label="实验清单">${state.manifests.map(m=>`<option value="${esc(m.path)}" ${(manifestChoice||latestManifest()?.path)===m.path?'selected':''}>${esc(m.path)} · ${m.available}/${m.runs}计划可用</option>`).join('')}</select><button data-action="prepare">生成新配对计划</button></div><p>重建计划写入新的目录并保留历史清单。正式训练每次只启动一个运行，不支持精确中断续训。</p><div class="row"><select id="subjectFilter" aria-label="筛选受试者"><option value="">全部受试者</option>${state.subjects.map((s,i)=>`<option value="${i+1}">${s.subject}</option>`).join('')}</select><select id="groupFilter" aria-label="筛选实验组"><option value="">全部实验组</option>${['A0','A1','A2','A3','A1_exposure','A2_exposure','A3_exposure','A1_extra','A2_extra','A3_extra'].map(g=>`<option>${g}</option>`).join('')}</select><button id="summary">汇总此清单结果</button></div><div id="runs" class="table-wrap"></div>`);
-if(page==='jobs')html=`<div class="grid">${panel('任务队列',`<div class="actions"><button data-action="tests">运行全部测试</button><button data-action="smoke">S01 · 4步冒烟</button></div>${jobList(state.jobs)}`)}<div id="jobDetail">${panel('实时日志','<div class="empty">选择左侧任务，查看实际日志、loss与梯度。</div>')}</div></div>`;
-if(page==='reports')html=`<div class="callout">汇总使用全部预定运行；缺失任何正式结果时，只报告缺失，不进行统计推断。历史验证报告不等于当前环境测试结果。</div><div class="split-grid">${panel('项目报告',`<div class="file-list">${state.files.filter(f=>f.endsWith('.md')||f.startsWith('results/')).map(f=>`<button data-file="${esc(f)}">${esc(f)}</button>`).join('')}</div>`)}<div id="document">${panel('从证据开始','<p>选择数据审计、工程验证或统计协议查看原文。</p><p>任务运行产生的评价和结果汇总，可在「任务与日志」中查看。</p>')}</div></div>`;
-$('#content').innerHTML=html;bind();if(page==='experiments')loadRuns();if(page==='jobs'&&selectedJob)loadJob();}
-async function launch(body){try{const job=await api('jobs',body);selectedJob=job.id;page='jobs';await refresh()}catch(e){error(e)}}
-function bind(){document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>launch({action:b.dataset.action}));document.querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>launch({action:'download',subject:Number(b.dataset.download)}));document.querySelectorAll('[data-audit]').forEach(b=>b.onclick=()=>launch({action:'audit',subject:Number(b.dataset.audit)}));document.querySelectorAll('[data-file]').forEach(b=>b.onclick=async()=>{try{const f=await api('file?path='+encodeURIComponent(b.dataset.file));$('#document').innerHTML=panel('项目文件',`<p class="page-note">${esc(f.path)}</p><pre class="document">${esc(f.content)}</pre>`)}catch(e){error(e)}});document.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>{selectedJob=b.dataset.job;page='jobs';render()});document.querySelectorAll('[data-stop]').forEach(b=>b.onclick=async()=>{try{await api('stop',{id:b.dataset.stop});refresh()}catch(e){error(e)}});if($('#manifest'))$('#manifest').onchange=()=>{manifestChoice=$('#manifest').value;loadRuns()};if($('#subjectFilter'))$('#subjectFilter').onchange=renderRuns;if($('#groupFilter'))$('#groupFilter').onchange=renderRuns;if($('#summary'))$('#summary').onclick=()=>launch({action:'summary',manifest:$('#manifest').value})}
-async function loadRuns(){try{manifestChoice=$('#manifest').value;runs=await api('runs?manifest='+encodeURIComponent(manifestChoice));renderRuns()}catch(e){error(e)}}
-function renderRuns(){if(!$('#runs'))return;const list=runs.filter(r=>(!$('#subjectFilter').value||r.subject===Number($('#subjectFilter').value))&&(!$('#groupFilter').value||r.group===$('#groupFilter').value));$('#runs').innerHTML=`<p class="page-note">显示 ${list.length} 项 · 各组共用固定评价mask与配对初始化</p><table><thead><tr><th>运行标识</th><th>种子</th><th>组别</th><th>操作</th></tr></thead><tbody>${list.map(r=>`<tr><td>${esc(r.id)}</td><td>${r.seed}</td><td>${badge(r.group)}</td><td><button data-run="${esc(r.id)}">启动单项 →</button></td></tr>`).join('')}</tbody></table>`;document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>{selectedRun=b.dataset.run;$('#runDescription').textContent=selectedRun;$('#confirmation').value='';$('#evaluateTest').checked=false;$('#launchDialog').showModal()})}
-function chart(rows){if(!rows.length)return '<div class="empty">尚无训练更新；测试与数据任务不产生loss。</div>';const vals=rows.map(r=>r.loss),lo=Math.min(...vals),hi=Math.max(...vals),points=vals.map((v,i)=>`${20+i/(Math.max(1,vals.length-1))*560},${125-(v-lo)/Math.max(hi-lo,1e-12)*100}`).join(' ');return `<svg class="chart" viewBox="0 0 600 150" role="img" aria-label="训练loss曲线"><path d="M20 130H580" stroke="#d5e1cb"/><polyline points="${points}" fill="none" stroke="#427d4d" stroke-width="2"/></svg><p class="page-note">更新 ${rows.at(-1).optimizer_step} · loss ${Number(vals.at(-1)).toFixed(5)} · 梯度L2 ${Number(rows.at(-1).gradient_norm_l2).toFixed(4)}</p>`}
-async function loadJob(){try{const d=await api('job?id='+encodeURIComponent(selectedJob));if(page!=='jobs'||!$('#jobDetail'))return;$('#jobDetail').innerHTML=panel('任务详情',`<div class="row">${badge(statusNames[d.job.state]||d.job.state)}<span class="page-note">退出码 ${d.job.returncode??'—'}</span></div><p class="page-note">${esc(d.job.id)}</p>${chart(d.metrics)}<h3>执行命令</h3><pre>${esc(d.job.command.join(' '))}</pre><h3>实时输出 · 最后100KB</h3><pre id="logOutput">${esc(d.log||'等待进程输出…')}</pre>${d.evaluation?`<details><summary>评价 / 审计 / 汇总 JSON</summary><pre>${esc(JSON.stringify(d.evaluation,null,2))}</pre></details>`:''}`)}catch(e){error(e)}}
-$('#nav').onclick=e=>{const b=e.target.closest('[data-page]');if(b){page=b.dataset.page;render()}};$('#access').onclick=()=>$('#auth').showModal();$('#refresh').onclick=()=>refresh();$('#authForm').onsubmit=async e=>{e.preventDefault();token=$('#token').value.trim();sessionStorage.setItem('eegToken',token);$('#auth').close();await refresh()};$('#closeLaunch').onclick=()=>$('#launchDialog').close();$('#launchForm').onsubmit=async e=>{e.preventDefault();const body={action:'train',manifest:manifestChoice,run_id:selectedRun,confirmation:$('#confirmation').value,evaluate_test:$('#evaluateTest').checked};$('#launchDialog').close();await launch(body)};
-setInterval(()=>{$('#clock').textContent=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});if(token&&!busy){busy=true;(async()=>{try{await refresh(false);if((page==='jobs'||page==='overview')&&!document.querySelector('dialog[open]'))render(); }finally{busy=false}})()}},5000);
-if(token)refresh();else $('#auth').showModal();
+const $=q=>document.querySelector(q), all=q=>document.querySelectorAll(q)
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+let token=sessionStorage.eegToken||'', state, page=0, selected='', job='', runs=[], runID=''
+const tabs=['研究概览','数据准备','实验设计','运行实验','任务日志','结果与资料']
+const actions={tests:'运行测试',verify:'校验原始数据',download:'下载并接入',audit:'重新审计',school:'生成展示计划',prepare:'生成完整计划',smoke:'四步冒烟',summary:'汇总所选清单',train:'单次训练'}
+const labels={running:'运行中',complete:'已完成',failed:'失败',interrupted:'中断',stopping:'停止中',stopped:'已停止'}
+const act=(a,n='',disabled=false)=>`<button data-act="${a}" data-n="${n}" ${disabled?'disabled':''}>${actions[a]}</button>`
+const pill=(s,ok=true)=>`<span class="pill ${ok?'':'muted'}">${esc(s)}</span>`
+const stats=items=>'<div class="stats">'+items.map(([name,v])=>`<section><small>${name}</small><b>${esc(v)}</b></section>`).join('')+'</div>'
+const table=(heads,rows)=>`<div class="table"><table><thead><tr>${heads.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`
+const go=(p,s)=>`<button class="primary" data-go="${p}">${s}　→</button>`
+const doc=(path,name)=>`<button data-file="${esc(path)}">${esc(name)}</button>`
+const ready=()=>state.subjects.filter(s=>s.raw&&s.processed).length
+const current=()=>state.manifests.find(m=>m.path===selected)
+function error(e){const target=$('#auth').open?$('#auth p[role]'):$('#error');target.hidden=false;target.textContent=e.message;target.scrollIntoView()}
+async function api(path,data){
+ const res=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},method:data?'POST':'GET',body:JSON.stringify(data)})
+ const value=await res.json()
+ if(!res.ok){if(res.status===401&&!$('#auth').open)$('#auth').showModal();throw Error(value.error)}
+ return value
+}
+async function sync(){
+ state=await api('overview')
+ const lastPlan=state.jobs.filter(j=>['school','prepare'].includes(j.action)&&j.state==='complete').at(-1)
+ if(page!==3 && lastPlan && lastPlan.id!==sync.lastPlan){
+  sync.lastPlan=lastPlan.id
+  if(state.manifests.some(m=>m.path===lastPlan.output+'/rq1-manifest.json'))selected=lastPlan.output+'/rq1-manifest.json'
+ }
+ if(!current())selected=(state.manifests.filter(m=>m.school&&m.available).at(-1)||state.manifests.filter(m=>m.available).at(-1)||state.manifests.at(-1))?.path||''
+ $('#foot').textContent=state.root+'　·　Python '+state.python+'　·　'+state.gpu
+}
+function montage(){
+ const rows=[['Fz'],['FC3','FC1','FCz','FC2','FC4'],['C5','C3','C1','Cz','C2','C4','C6'],['CP3','CP1','CPz','CP2','CP4'],['P1','Pz','P2'],['POz']]
+ const eight='Fz FC3 FC4 C3 Cz C4 CPz Pz'.split(' ')
+ return `<div><svg viewBox="0 0 320 254" role="img" aria-label="22个电极示意，浅绿为固定八导联"><g fill="none" stroke="#76a5a1"><circle cx="160" cy="130" r="121"/><path d="M144 10L160 1L176 10M39 106Q17 130 39 154M281 106Q303 130 281 154"/><path opacity=".4" stroke-dasharray="4 5" d="M160 10V250M39 117H281"/></g>${rows.map((r,i)=>r.map((n,j)=>`<g transform="translate(${160+(j-(r.length-1)/2)*34} ${[34,76,117,158,197,232][i]})"><circle r="15" fill="${eight.includes(n)?'#c7edb8':'#31585d'}" stroke="#88aea8"/><text text-anchor="middle" y="4" font-size="11" fill="${eight.includes(n)?'#10383b':'white'}">${n}</text></g>`).join('')).join('')}</svg><div class="row legend">🟢 固定 8 导联　○ 其余 14 导联 · 位置示意</div></div>`
+}
+function groups(){return `<section><h2>三组如何比较</h2><p>每个色块代表一类更新。绿色为 22 导联，橙色为 8 导联。实际训练按固定随机顺序交错。</p>${[['A0　完整组',1000,0],['A2　混合组',500,500],['A2_exposure　曝光匹配组',500,0]].map(([g,a,b])=>`<b>${g}</b>　${a} + ${b} 步<div class="bar" style="width:${(a+b)/10}%"><i style="width:${100*a/(a+b)}%"></i></div>`).join('')}<small>先比较同为 1,000 步的 A2 和 A0，再比较拥有相同 500 次完整导联更新的 A2 和曝光匹配组。</small></section>`}
+function overview(){
+ const m=current(), next=ready()<9?1:!m?.available?2:3
+ return `<div class="hero"><div><small>EEG LAB　 /　 运动想象脑电研究</small><h1>混入 8 导联数据，<br>会影响 22 导联重建吗？</h1><p>用同一批脑电记录模拟两种采集条件。把部分电极遮住，让模型补回波形，再用另一天的记录检验误差。</p>${go(next,['','准备数据','选择实验方案','查看实验清单'][next])}</div>${montage()}</div>
+ ${stats([['本机数据齐备',ready()+' / 9 人'],['所选清单 · 可用项',m?.available||0],['进程完成 · 含仅验证',m?.completed||0]])}
+ <div class="grid">${groups()}<section><h2>实验路线</h2>${['检查数据与试次','读懂对照组和指标','选择单项运行','查看训练曲线','汇总与解释结果'].map((t,i)=>`<div class="line"><span>0${i+1}　${t}</span><button data-go="${i+1}">进入 →</button></div>`).join('')}</section></div>`
+}
+function dataPage(){return `<h1>数据准备</h1><p>先校验 18 份 MAT。接入 S01 后做四步冒烟，再接入其余受试者。下表划分栏以历史审计中的试次数为准。</p>
+<section><div class="row">${act('verify')}${act('tests')}${act('smoke','',!state.subjects[0].processed)}</div>
+${state.subjects.some(s=>s.pointer)?'<p>疑似 LFS 指针或残缺文件。请先在项目目录执行 git lfs install 和 git lfs pull origin work。</p>':''}
+${table(['编号','原始 T / E','处理后','训练 / 验证 / 测试（次）','操作'],state.subjects.map((s,i)=>[s.subject,pill(s.raw?'已找到':s.pointer?'检查 LFS':'缺失',s.raw),pill(s.processed?'已生成':'待生成',s.processed),['train','validation','test'].map(k=>s.splits[k]??'—').join(' / '),act('download',i+1,s.processed||s.pointer)+' '+act('audit',i+1,!s.raw)+' '+(s.audit?doc(s.audit,'历史审计'):'')]))}</section><div id="document"></div>`}
+function design(){return `<h1>实验设计</h1><p>假设在总更新次数相同时，混合训练可能增大完整导联的重建误差。结果也可能持平或改善。</p>
+<div class="grid">${groups()}<section><h2>哪些条件保持一致？</h2><p>每人各自训练。T 场次按试次分训练和验证，E 场次只做最终评价。统一模型 V2、初始化、窗口、评价遮罩和学习率。</p><h3>如何判断好坏？</h3><p>完整记录每窗遮住 6 个电极，计算所有目标采样点的均方根误差（RMSE）。A2 减 A0 为正表示混合组误差更大。分区比较只作探索。</p></section></div>
+<section><h2>先选定方案，再查看测试结果</h2><p>高中展示版 · 9 人 × 2 个固定种子 × 3 组，共 54 项。完整研究版 · 9 人 × 3 个种子 × 10 组，共 270 项。生成计划不会开始训练。</p>
+<div class="row">${act('school','',ready()!=9)}${act('prepare','',ready()!=9)}${doc('docs/RESEARCH.md','研究指导')}${doc('configs/school.json','展示参数')}${doc('reports/phase3/protocol-lock.json','历史协议锁')}</div>${ready()!=9?'需先完成九人数据接入。':''}</section><div id="document"></div>`}
+function experiments(){return `<h1>运行实验</h1><p>按清单逐项执行。建议先在数据准备页做四步冒烟，避免正式输出被试运行占用。</p><section>
+<select id="manifest" aria-label="实验清单">${state.manifests.map(m=>`<option value="${esc(m.path)}" ${selected===m.path?'selected':''}>${m.school?'展示':'完整'} · ${m.available}/${m.runs} 可用 · ${esc(m.path)}</option>`).join('')}</select>
+<div class="row"><select id="subject" aria-label="受试者"><option value="">全部受试者</option>${state.subjects.map((s,i)=>`<option value="${i+1}">${s.subject}</option>`).join('')}</select><select id="group" aria-label="实验组"></select>${act('summary')}</div><div id="runs"></div></section>`}
+async function fetchRuns(){
+ const path=selected
+ if(!path)return
+ $('#runs').textContent='正在读取运行清单…'
+ const list=await api('runs?manifest='+encodeURIComponent(path))
+ if(page!==3||path!==selected)return
+ runs=list
+ $('#group').innerHTML='<option value="">全部组别</option>'+[...new Set(runs.map(r=>r.group))].map(g=>'<option>'+esc(g)+'</option>').join('')
+ $('#group').onchange=$('#subject').onchange=filter
+ filter()
+}
+function filter(){
+ const rows=runs.filter(r=>(!$('#group').value||$('#group').value===r.group)&&(!$('#subject').value||+$('#subject').value===r.subject))
+ $('#runs').innerHTML=table(['运行编号','种子','组别','状态','操作'],rows.map(r=>[esc(r.id),esc(r.seed),esc(r.group),pill(r.state,r.state==='已评价'),`<button data-run="${esc(r.id)}" ${r.state==='待运行'?'':'disabled'}>启动单项</button>`]))
+}
+function jobs(){
+ if(!state.jobs.some(j=>j.id===job))job=state.jobs.at(-1)?.id
+ return `<h1>任务日志</h1><div class="row">${act('tests')}${act('smoke','',!state.subjects[0].processed)}</div>
+ <div class="grid" style="direction:rtl"><section dir="ltr" id="detail">选择任务查看日志。</section><section dir="ltr"><h2>本机任务</h2>${state.jobs.slice().reverse().map(j=>`<div class="line"><button data-job="${esc(j.id)}">${esc(actions[j.action])}<br><small>${esc(j.id)}</small></button>${pill(labels[j.state],j.state==='complete')}${j.state==='running'?'<button data-stop="'+esc(j.id)+'">停止</button>':''}</div>`).join('')||'还没有任务。'}</section></div>`
+}
+function results(d){
+ if(!d)return ''
+ const stats=d.statistics
+ if(stats?.primary){
+  const fmt=n=>Number(n).toFixed(3)
+  const rows=stats.subjects
+  const max=Math.max(...rows.map(r=>Math.abs(r.delta)),1e-9)
+  return `<h2>跨场次重建误差 · µV</h2><p>混合组减完整组平均差 ${fmt(stats.primary.mean_delta)} µV，95% 区间 [${stats.primary.ci95_percentile.map(fmt).join(', ')}]。9 人中有 ${stats.worse} 人误差增大。</p>
+  <svg viewBox="0 0 480 260" class="chart"><text x="70" y="16">← 混合组更低</text><text x="295" y="16">混合组更高 →</text><path stroke="#557" d="M235 24V258"/>${rows.map((r,i)=>`<text x="4" y="${43+i*25}">S0${r.subject}</text><rect x="${235+Math.min(0,r.delta/max*156)}" y="${31+i*25}" width="${Math.abs(r.delta/max*156)}" height="14" fill="${r.delta>0?'#c47739':'#18816c'}"/><text x="410" y="${43+i*25}">${fmt(r.delta)}</text>`).join('')}</svg>
+  <p>曝光匹配比较平均差 ${fmt(stats.mean_control)} µV。总步数不同，无法由此确认梯度冲突。</p>
+  ${table(['人','A0','A2','曝光组','A2−A0','A2−曝光组','组内8差','组外14差'],rows.map(r=>[r.subject,...['A0','A2','A2_exposure','delta','control','inside8','outside14'].map(k=>fmt(r[k]))]))}`
+ }
+ if(d.complete===false)return '<p>有 '+d.available_test_runs+' / '+d.expected_runs+' 项完整评价，尚缺 '+d.missing_runs.length+' 项。暂不统计组间差异。</p>'
+ if(d.validation_random25?.overall)return '<p>验证集 RMSE '+(d.validation_random25.overall.rmse_V*1e6).toFixed(3)+' µV。仅用于检查模型。</p>'
+ return ''
+}
+async function detail(){
+ const id=job
+ if(!id)return
+ const d=await api('job?id='+encodeURIComponent(id))
+ if(page!==4||job!==id)return
+ const a=d.metrics.map(r=>r.loss), hi=Math.max(...a),lo=Math.min(...a)
+ $('#detail').innerHTML=`<h2>${esc(actions[d.job.action])} · ${labels[d.job.state]}</h2><small>退出码 ${d.job.returncode??'—'}　${esc(d.job.output)}</small>
+ ${a.length?`<h3>训练损失 · 最近 ${a.length} 步</h3><svg viewBox="0 0 500 115" class="chart"><polyline fill="none" stroke="#197363" stroke-width="2" points="${a.map((v,i)=>[5+490*i/Math.max(a.length-1,1),105-95*(v-lo)/(hi-lo||1)].join(',')).join(' ')}"/></svg>第 ${d.metrics.at(-1).optimizer_step} 步　loss ${a.at(-1).toFixed(4)}　梯度 L2 ${d.metrics.at(-1).gradient_norm_l2.toFixed(4)}`:''}
+ <pre class="log">${esc(d.log||'暂无终端输出')}</pre>${results(d.evaluation)}
+ <details><summary>命令与结果原文</summary><pre>${esc(d.job.command.join(' '))}\n${esc(JSON.stringify(d.evaluation,null,2))}</pre></details>`
+}
+function library(){
+ const files=state.files.slice().sort((a,b)=>Number(b.endsWith('summary.json'))-Number(a.endsWith('summary.json')))
+ return `<h1>结果与资料</h1><p>在运行实验页汇总所选清单。展示版全部完成后，这里会显示每人差值图。历史验证与冒烟记录不能代替正式结果。</p><section><select aria-label="资料文件" id="files"><option value="">选择文件</option>${files.map(f=>`<option>${esc(f)}</option>`).join('')}</select><div class="row">${doc('docs/RESEARCH.md','研究指导')}${doc('docs/CONSOLE.md','操作手册')}${doc('docs/DATASET.md','数据说明')}</div></section><div id="document"></div>`
+}
+async function openFile(path){
+ if(!path)return
+ const f=await api('file?path='+encodeURIComponent(path))
+ let d
+ try{d=JSON.parse(f.content)}catch{}
+ if(!$('#document'))return
+ $('#document').innerHTML='<section><h2>'+esc(path)+'</h2>'+results(d)+'<pre>'+esc(f.content)+'</pre></section>'
+ $('#document').scrollIntoView()
+}
+function render(){
+ $('nav').innerHTML=tabs.map((t,i)=>`<button class="${page===i?'on':''}" data-go="${i}">${t}</button>`).join('')
+ $('article').innerHTML=[overview,dataPage,design,experiments,jobs,library][page]()
+ if(page===3){$('#manifest').onchange=e=>{selected=e.target.value;fetchRuns().catch(error)};fetchRuns().catch(error)}
+ if(page===4)detail().catch(error)
+ if(page===5)$('#files').onchange=e=>openFile(e.target.value).catch(error)
+}
+async function launch(body){
+ const j=await api('jobs',body)
+ job=j.id;page=4
+ await sync();render()
+}
+document.onclick=async e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ const x=b.dataset
+ $('#error').hidden=true
+ try{
+ if(x.go!=null&&state){page=+x.go;await sync();render();scrollTo(0,0)}
+ if(x.file)await openFile(x.file)
+ if(x.act)await launch({action:x.act,subject:Number(x.n),manifest:$('#manifest')?.value||selected})
+ if(x.job){job=x.job;await detail()}
+ if(x.stop&&window.confirm('停止后保留已有文件，不能从该步直接续训。确定停止？')){await api('stop',{id:x.stop});await sync();render()}
+ if(x.run){runID=x.run;$('#confirm').dataset.manifest=selected;$('#confirm h2').textContent=runID;$('#confirm form').reset();$('#test').required=current().school;$('#hint').textContent=(current().school?'展示版须勾选最终评价。':'仅验证将占用当前输出目录，无法用于最终汇总。')+'请输入「启动单个正式实验」';$('#confirm').showModal()}
+ }catch(err){error(err)}
+}
+$('#confirm form').onsubmit=e=>{e.preventDefault();$('#confirm').close();launch({action:'train',run_id:runID,manifest:selected,evaluate_test:$('#test').checked,confirmation:$('#phrase').value}).catch(error)}
+$('#cancel').onclick=()=>$('#confirm').close()
+$('#login').onclick=()=>$('#auth').showModal()
+async function connect(){
+ await sync();sessionStorage.eegToken=token;$('#auth').close();render()
+}
+$('#auth form').onsubmit=e=>{e.preventDefault();token=$('#auth input').value.trim();connect().catch(error)}
+if(token)connect().catch(error);else $('#auth').showModal()
+setInterval(async()=>{
+ if(!state||$('dialog[open]'))return
+ try{
+ const before=JSON.stringify(state.jobs)
+ await sync()
+ if(before!==JSON.stringify(state.jobs)&&[0,1,4].includes(page))render()
+ else if(page===4&&state.jobs.some(j=>j.id===job&&j.state==='running'))await detail()
+ }catch(e){error(e)}
+},4500)

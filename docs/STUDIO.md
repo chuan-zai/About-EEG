@@ -60,7 +60,7 @@ filter 使用精确值或候选数组，可按 run、checkpoint、evaluation、f
 
 图表支持 line、bar、scatter、box、error（记录间总体标准差）、heatmap、pairs 与 electrodes。最后一项只选一条评价，用 MNE 标准 10-05 模板投影，不代表实测头皮坐标。可选指标含 rmse_V、inside8、outside14、电极名、seconds 和 training_seconds。波形图默认首个窗口，可指定通道。图表工具栏可下载 PNG。
 
-RQ1 正式清单读取 reports/phase3/rq1-manifest.json 和 protocol-lock.json。预设规则为首个合规 Run、每个终点评价项目首条合规记录。匹配写入 recognition，兼容的方案共用引用。完整要求 T 验证和 E 测试各两种任务。校内 54 项为暂拟子集（9 人 × 42/43 × A0、A2、A2_exposure），未找到正式锁定文件，需研究者确认。完整 RQ1 推断按钮使用全部 270 个任务，忽略探索性筛选和勾选，缺项拒绝推断。复用 summarize_loaded 的配对初始化核验、受试者内种子均值、受试者级符号翻转、bootstrap 与 Holm 校正。参见 reports/phase3/statistical-protocol.md。
+RQ1 正式清单读取 reports/phase3/rq1-manifest.json 和 protocol-lock.json。预设规则为首个合规 Run、每个终点评价项目首条合规记录。匹配写入 recognition，兼容的方案共用引用。完整 RQ1 要求 T 验证和 E 测试各两种任务。校内展示版读取 configs/school.json 和 reports/console/school/rq1-manifest.json，要求 54 项的两套 E 终点评价。正式推断按所选方案执行，忽略探索性筛选，缺项拒绝推断。校内版复用 school_results，采用受试者级的 A2 减 A0 微伏差值。复用 summarize_loaded 的配对初始化核验、受试者内种子均值、受试者级符号翻转、bootstrap 与 Holm 校正。参见 reports/phase3/statistical-protocol.md。
 
 ## 架构、存储及恢复
 

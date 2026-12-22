@@ -75,7 +75,7 @@ Linux/WSL2：
 .venv\Scripts\python.exe scripts\verify_dataset.py
 ```
 
-来源限制、SHA不匹配、失败恢复见 [操作台完整指南](CONSOLE.md) 第6、14节。不要关闭TLS验证，也不要把不明镜像文件直接当作同一数据集。
+来源限制、SHA不匹配、失败恢复见 [操作台完整指南](CONSOLE.md) 第5、10节。不要关闭TLS验证，也不要把不明镜像文件直接当作同一数据集。
 
 ## 6. 本次范围
 

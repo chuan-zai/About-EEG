@@ -245,7 +245,7 @@ function protocol() {
   v.innerHTML =
     panel(
       "按创建时间关联首个合规实例",
-      `<select id="protocol">${choices(all("protocol"))}</select> ${btn("tasks", "加载清单")}<p>校内草案采用 A0、A2、A2_exposure × 42、43，尚未正式锁定。选择方案不会限制自由工作流。</p>`,
+      `<select id="protocol">${choices(all("protocol"))}</select> ${btn("tasks", "加载清单")}<p>校内展示版采用 A0、A2、A2_exposure 和种子 42、43。选择方案不会限制自由工作流。</p>`,
     ) + '<div id="list"></div>';
 }
 function folderPath(x) {
@@ -317,7 +317,7 @@ function library() {
   render();
 }
 function analysis() {
-  v.innerHTML = `<div class="grid"><div>${panel("分析规则 · JSON", `<select id="versions">${choices(all("analysis").reverse())}</select>${btn("restoreA", "恢复")}<textarea rows="15" id="spec">${pretty(spec)}</textarea><p>filter 可设置 subject、seed、group、folder、step、split、method、run、model_version、version、tags 等。空选按动态规则执行。</p><select id="filterP">${choices(all("protocol"), spec.protocol)}</select><div class="row">${btn("analyze", "保存并分析", "", "primary")}${btn("formal", "完整 RQ1 推断")}</div>`)}</div><div>${panel(
+  v.innerHTML = `<div class="grid"><div>${panel("分析规则 · JSON", `<select id="versions">${choices(all("analysis").reverse())}</select>${btn("restoreA", "恢复")}<textarea rows="15" id="spec">${pretty(spec)}</textarea><p>filter 可设置 subject、seed、group、folder、step、split、method、run、model_version、version、tags 等。空选按动态规则执行。</p><select id="filterP">${choices(all("protocol"), spec.protocol)}</select><div class="row">${btn("analyze", "保存并分析", "", "primary")}${btn("formal", "按所选方案正式推断")}</div>`)}</div><div>${panel(
     "选择评价记录",
     table(
       "选择 数据 组 步数 方法 RMSE(V) 来源",

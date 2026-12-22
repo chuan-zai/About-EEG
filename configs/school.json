@@ -1,0 +1,57 @@
+{
+  "status": "school_v1",
+  "subjects": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "seeds": [
+    42,
+    43
+  ],
+  "groups": [
+    "A0",
+    "A2",
+    "A2_exposure"
+  ],
+  "template": {
+    "purpose": "RQ1_and_regional_reconstruction_fixed_protocol",
+    "model_version": "v2",
+    "dim": 64,
+    "layers": 2,
+    "patch_size": 5,
+    "split_seed": 42,
+    "device": "auto",
+    "threads": 1,
+    "time": 250,
+    "stride": 250,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "batch_size": 4,
+    "steps": 1000,
+    "evaluation_seeds": [
+      1101,
+      2202,
+      3303
+    ],
+    "evaluation_batch_size": 8,
+    "evaluation_trial_limit": null,
+    "minimum_evaluation_coverage": {
+      "validation": 20,
+      "test": 100
+    },
+    "compress_plans": true,
+    "protocol_lock": "reports/phase3/protocol-lock.json"
+  },
+  "statistics": {
+    "primary": "A2 minus A0 random25 RMSE in microvolts",
+    "secondary": "A2 minus A2_exposure; descriptive",
+    "aggregation": "paired seeds averaged per subject; equal subject weights; bootstrap 20000 seed 9173"
+  }
+}

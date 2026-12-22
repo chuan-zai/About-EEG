@@ -174,9 +174,9 @@ def test_summary_complete_pairing_and_no_incomplete_inference(tmp_path):
                 (folder/'status.json').write_text(json.dumps({'state':'complete'}))
                 factor={'A0':1.,'A1':1.1,'A2':1.2,'A3':1.3}[group]
                 score={'plan_sha256':f'plan{subject}','protocol':'random25','overall':{'rmse_V':factor*subject*1e-6,'regions':{'inside8':{'target_elements':80,'rmse_V':subject*1e-6},'outside14':{'target_elements':140,'rmse_V':factor*subject*1e-6}}}}
-                outside=copy.deepcopy(score); outside['protocol']='outside14'
+                outside=copy.deepcopy(score); outside['protocol']='outside14'; outside['plan_sha256']=f'outside{subject}'
                 (folder/'evaluation.json').write_text(json.dumps({'test_random25':score,'test_outside14':outside}))
-    suite={'subjects':subjects,'seeds':seeds,'groups':groups,'runs':runs,'evaluation_hashes':{str(s):{'test_random25':f'plan{s}'} for s in subjects}}
+    suite={'subjects':subjects,'seeds':seeds,'groups':groups,'runs':runs,'evaluation_hashes':{str(s):{'test_random25':f'plan{s}', 'test_outside14':f'outside{s}'} for s in subjects}}
     path=tmp_path/'manifest.json'; path.write_text(json.dumps(suite))
     result=summarize(path,tmp_path/'summary.json')
     assert result['complete'] and result['statistics']['primary_3_comparisons']['A1']['subjects']==9
@@ -187,17 +187,28 @@ def test_summary_complete_pairing_and_no_incomplete_inference(tmp_path):
     assert not incomplete['complete'] and incomplete['statistics'] is None
 
 
-@pytest.mark.skipif(not (ROOT/'data/plans/rq1-v2/S01/42/plans.json.gz').exists(),reason='Formal integration plans not prepared')
-def test_full_formal_suite_plans_integrity_and_pairing():
+def available_suites():
+    for path in sorted(ROOT.glob('reports/**/rq1-manifest.json')):
+        suite=json.loads(path.read_text())
+        if any((ROOT/r['plans']).exists() for r in suite['runs']):
+            yield path
+
+
+@pytest.mark.parametrize('path', list(available_suites()))
+def test_full_formal_suite_plans_integrity_and_pairing(path):
     import gzip
-    path=ROOT/'reports/phase3/rq1-manifest.json'
-    assert path.exists(), 'Generate suite plans before final phase-three validation'
     suite=json.loads(path.read_text())
-    assert len(suite['runs'])==270 and len({r['id'] for r in suite['runs']})==270
-    assert suite['subjects']==list(range(1,10)) and suite['seeds']==[42,43,44]
+    school=suite['suite_config'].get('status')=='school_v1'
+    assert len(suite['runs'])==len({r['id'] for r in suite['runs']})==(54 if school else 270)
+    assert suite['subjects']==list(range(1,10))
+    assert suite['seeds']==([42,43] if school else [42,43,44])
+    assert len(suite['plan_audits'])==9*len(suite['seeds'])
     splits={}
     for audit in suite['plan_audits']:
-        file=ROOT/f"data/plans/rq1-v2/S{audit['subject']:02d}/{audit['seed']}/plans.json.gz"
+        matching=[r for r in suite['runs'] if (r['subject'],r['seed'])==(audit['subject'],audit['seed'])]
+        assert {r['group'] for r in matching}==set(suite['groups'])
+        assert len({r['plans'] for r in matching})==1
+        file=ROOT/matching[0]['plans']
         assert sha256(file)==audit['plans_sha256']
         with gzip.open(file,'rt') as f:
             package=json.load(f)
